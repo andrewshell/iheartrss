@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.15.0](https://github.com/andrewshell/iheartrss/compare/iheartrss-v0.14.0...iheartrss-v0.15.0) (2026-12-03)
+
+
+### Features
+
+* add report honeypot and clearer admin moderation ([4ed9b19](https://github.com/andrewshell/iheartrss/commit/4ed9b192fd95a865ffd18a00b19da706aeb3515f))
+* add report honeypot and clearer admin moderation ([b3aa6dc](https://github.com/andrewshell/iheartrss/commit/b3aa6dc5c579b19f7947c81785b725f4dece7f40))
+
 ## [0.14.0](https://github.com/andrewshell/iheartrss/compare/iheartrss-v0.13.1...iheartrss-v0.14.0) (2026-11-14)
 
 
