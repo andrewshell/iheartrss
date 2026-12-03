@@ -67,7 +67,7 @@ export function registerAdmin(
       adminDashboard({
         config,
         csrf: sessions.csrfFor(sessionId(c)),
-        notice: allowNotice(c),
+        notice: dashboardNotice(c),
         ...dashboardData(),
       }),
     );
@@ -380,18 +380,15 @@ export function registerAdmin(
     // silent no-op on a hidden row. Say so instead: `hidden` is cleared by unhide,
     // which re-verifies on its own.
     if (site.status === 'hidden') {
-      return done(c, { id, revalidated: false, reason: 'hidden' });
+      return revalidateFailed(c, site, 'hidden');
     }
 
     const verified = await reverify(site);
 
     if (verified === null || classify(verified) !== 'pass') {
-      log('admin.revalidate_unverified', {
-        site_id: id,
-        url: site.url,
-        reason: verified?.reason ?? 'error',
-      });
-      return done(c, { id, revalidated: false, reason: verified?.reason ?? 'error' });
+      const reason = verified?.reason ?? 'error';
+      log('admin.revalidate_unverified', { site_id: id, url: site.url, reason });
+      return revalidateFailed(c, site, reason);
     }
 
     const columns = passColumns(site, verified);
@@ -406,7 +403,11 @@ export function registerAdmin(
       feed_url_changed: columns.feed_url !== site.feed_url,
     });
 
-    return done(c, { id, revalidated: true, feed_url: columns.feed_url });
+    return done(
+      c,
+      { id, revalidated: true, feed_url: columns.feed_url },
+      `/admin?${new URLSearchParams({ revalidated: site.url })}`,
+    );
   });
 
   /**
@@ -468,6 +469,30 @@ export function registerAdmin(
     log('admin.report_handled', { report_id: id, reason: reason ?? null, changed });
 
     return done(c, { id, handled: true });
+  });
+
+  /**
+   * Throw a report away, handled or not. Unlike handling, this removes what the
+   * reporter typed, which is the point: a handled report still shows its text.
+   */
+  app.post('/admin/reports/:id/delete', async (c) => {
+    const form = await parseForm(c);
+    const denial = deny(c, form);
+    if (denial !== null) return denial;
+    if (queries === null) return c.json({ ok: false, reason: 'no_database' }, 503);
+
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id < 1) {
+      return c.json({ ok: false, reason: 'bad_id' }, 400);
+    }
+
+    const report = queries.getReportById(id);
+    if (report === undefined) return c.json({ ok: false, reason: 'not_found' }, 404);
+
+    queries.deleteReport(report);
+    log('admin.report_deleted', { report_id: id });
+
+    return done(c, { id, deleted: true });
   });
 
   app.post('/admin/ban', async (c) => {
@@ -564,19 +589,34 @@ export function registerAdmin(
     return c.json({ ok: false, ...json }, status);
   }
 
+  /** A revalidation that changed nothing, whichever reason it was. */
+  function revalidateFailed(c, site, reason) {
+    const query = new URLSearchParams({
+      revalidate_error: reason,
+      revalidate_url: site.url,
+    });
+    return done(c, { id: site.id, revalidated: false, reason }, `/admin?${query}`);
+  }
+
   /**
-   * What the allow form's redirect carried back. Only ever shown, never acted on —
+   * What an action's redirect carried back. Only ever shown, never acted on —
    * hono/html escapes it like any other interpolation — so a crafted link can put
    * words on the admin's dashboard and nothing else.
    */
-  function allowNotice(c) {
-    const error = c.req.query('allow_error');
-    if (error !== undefined && error !== '') {
-      return { kind: 'error', reason: error, url: c.req.query('allow_url') ?? '' };
+  function dashboardNotice(c) {
+    const param = (name) => c.req.query(name) ?? '';
+
+    for (const action of ['allow', 'revalidate']) {
+      const reason = param(`${action}_error`);
+      if (reason !== '') {
+        return { kind: `${action}_error`, reason, url: param(`${action}_url`) };
+      }
     }
-    const allowed = c.req.query('allowed');
-    if (allowed !== undefined && allowed !== '') {
-      return { kind: 'ok', url: allowed, outcome: c.req.query('outcome') ?? '' };
+    if (param('allowed') !== '') {
+      return { kind: 'allowed', url: param('allowed'), outcome: param('outcome') };
+    }
+    if (param('revalidated') !== '') {
+      return { kind: 'revalidated', url: param('revalidated') };
     }
     return null;
   }

@@ -596,6 +596,16 @@ pre.code code,
   white-space: nowrap;
 }
 
+/* The /report honeypot. Off-screen rather than `display: none`, which a form-filling
+   bot can check for. */
+.submit-form__extra {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
 .panel {
   border: 1px solid var(--border);
   border-left: 4px solid var(--border);

@@ -21,7 +21,7 @@ const CONFIG = Object.freeze({
 });
 
 /** An app on an in-memory database with a stubbed verifier (plan §11). */
-function appWith({ verify, config = {} } = {}) {
+function appWith({ verify, config = {}, log = () => {} } = {}) {
   const { db, queries } = createDb(':memory:');
   // §6.4's pinger, counted rather than called: nothing in this suite may reach
   // rpc.rsscloud.io, and "did a listing notify our subscribers?" is a route-level
@@ -34,6 +34,7 @@ function appWith({ verify, config = {} } = {}) {
     verifySite: verify ?? (async () => ({ ok: false, reason: 'no_linkback' })),
     ipHmacKey: Buffer.alloc(32, 7),
     rsscloud: { notifyOpmlChanged: () => pings.push('opml') },
+    log,
   });
   return { app, db, queries, pings };
 }
@@ -518,6 +519,58 @@ test('a report about a site we do not have is still recorded', async () => {
   const row = db.prepare('SELECT * FROM reports').get();
   assert.equal(row.site_id, null);
   assert.equal(row.url, 'https://nobody.example/');
+});
+
+test('a report with the honeypot filled in is dropped, and the bot cannot tell', async () => {
+  const body = { url: 'https://nobody.example/', reason: 'buy pills now' };
+  const real = await post(appWith().app, '/report', body);
+
+  const logged = [];
+  const { app, db } = appWith({ log: (...args) => logged.push(args) });
+  const trapped = await post(app, '/report', { ...body, feedback: 'hello there' });
+
+  assert.equal(real.status, 200);
+  assert.equal(trapped.status, 200);
+  assert.equal(await trapped.text(), await real.text());
+
+  // An operator can count these, without our keeping what the bot sent.
+  assert.ok(logged.some(([event]) => event === 'report.honeypot'));
+  assert.doesNotMatch(JSON.stringify(logged), /pills|hello there|nobody\.example/);
+
+  // It answers before the required-field check, and after the two gates.
+  const partial = await post(app, '/report', { feedback: 'hello there' });
+  assert.equal(partial.status, 200);
+  const trap = { ...body, feedback: 'x' };
+  const foreign = await post(app, '/report', trap, { 'sec-fetch-site': 'cross-site' });
+  assert.equal(foreign.status, 403);
+  for (let i = 0; i < 3; i += 1) await post(app, '/report', trap);
+  assert.equal((await post(app, '/report', trap)).status, 429);
+
+  assert.equal(db.prepare('SELECT count(*) AS n FROM reports').get().n, 0);
+});
+
+test('an empty honeypot, or none at all, files the report as usual', async () => {
+  const { app, db } = appWith();
+  const body = { url: 'https://nobody.example/', reason: 'spam' };
+
+  await post(app, '/report', { ...body, feedback: '' });
+  await post(app, '/report', body);
+
+  assert.equal(db.prepare('SELECT count(*) AS n FROM reports').get().n, 2);
+});
+
+test('GET /report carries a honeypot no person will reach', async () => {
+  const { app } = appWith();
+  const page = await (await app.request('/report')).text();
+
+  const trap = /<div class="([^"]+)" aria-hidden="true">([^]*?)<\/div>/.exec(page);
+  assert.ok(trap, 'the honeypot wrapper is on the page');
+  assert.match(trap[2], /<label[^>]*>[^<]*blank/i);
+  assert.match(trap[2], /name="feedback"[^>]*autocomplete="off"[^>]*tabindex="-1"/);
+
+  // The CSP forbids inline styles, so the stylesheet is what moves it off-screen.
+  const css = await (await app.request('/style.css')).text();
+  assert.match(css, new RegExp(`\\.${trap[1]} \\{[^}]*left: -9999px`));
 });
 
 test('every reason code the pipeline can produce has its own message', async () => {

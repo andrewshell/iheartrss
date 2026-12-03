@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { closeDb, createDb } from '../src/db/index.js';
 
@@ -27,7 +28,7 @@ test('createDb applies the numbered migrations and records them', (t) => {
 
   assert.deepEqual(
     applied.map((row) => row.version),
-    [1, 2],
+    [1, 2, 3],
   );
 });
 
@@ -47,8 +48,63 @@ test('re-opening an already-migrated database applies nothing twice', (t) => {
     .all();
   assert.deepEqual(
     applied.map((row) => row.version),
-    [1, 2],
+    [1, 2, 3],
   );
+});
+
+test('a version-2 database upgrades to 3 with its reports and log intact', (t) => {
+  const path = scratchDbPath(t);
+
+  // Production's shape the moment before the deploy: 001 and 002 applied, real rows.
+  const old = new DatabaseSync(path);
+  for (const [version, name] of [
+    [1, '001_init.sql'],
+    [2, '002_linkback_exempt.sql'],
+  ]) {
+    old.exec(
+      readFileSync(new URL(`../src/db/migrations/${name}`, import.meta.url), 'utf8'),
+    );
+    old
+      .prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)')
+      .run(version, '2026-01-01T00:00:00.000Z');
+  }
+  old.exec(`
+    INSERT INTO sites (id, url, submitted_url, host, path, feed_url, title, status,
+                       created_at, last_verified_at, last_checked_at)
+    VALUES (1, 'https://spam.example/', 'spam.example', 'spam.example', '/',
+            'https://spam.example/rss.xml', 'Spam', 'hidden', 'then', 'then', 'then');
+    INSERT INTO reports (id, site_id, url, reason, contact, ip_hash, handled_at, created_at)
+    VALUES (1, 1, 'https://spam.example/', 'malware', 'me@example.org', 'h', 'later', 'then'),
+           (2, NULL, 'https://open.example/', 'spam', NULL, 'h', NULL, 'then');
+    INSERT INTO moderation_log (site_id, action, reason, created_at)
+    VALUES (1, 'hide', 'hid it last year', 'then');
+  `);
+  const before = old.prepare('SELECT * FROM reports ORDER BY id').all();
+  old.close();
+
+  const { db, queries } = createDb(path);
+  t.after(() => db.close());
+
+  const versions = db
+    .prepare('SELECT version FROM schema_migrations ORDER BY version')
+    .all();
+  assert.deepEqual(
+    versions.map((row) => row.version),
+    [1, 2, 3],
+  );
+  // Every old value survives, and no old report has a note.
+  const after = db.prepare('SELECT * FROM reports ORDER BY id').all();
+  assert.deepEqual(
+    after.map((row) => ({ ...row })),
+    before.map((row) => ({ ...row, handled_note: null })),
+  );
+  // A hide made before the upgrade still has its reason.
+  assert.equal(queries.listRecentSites(1)[0].hide_reason, 'hid it last year');
+
+  // The open report can now be handled with a note, and only the first one sticks.
+  assert.equal(queries.handleReport(2, 'banned it'), true);
+  assert.equal(queries.handleReport(2, 'second click'), false);
+  assert.equal(queries.getReportById(2).handled_note, 'banned it');
 });
 
 test('directory_version is seeded with row 1 by the migration', (t) => {

@@ -117,19 +117,55 @@ export function adminDashboard({
     ${csrfField(csrf)}
     <button type="submit">Log out</button>
   </form>
+  ${notice === null ? '' : noticeLine(notice)}
 </section>
 
 ${histogramSection(histogram)}
 ${reportsSection(reports, csrf)}
 ${sitesSection('Failing and blocked', attention, csrf)}
 ${sitesSection('Recent listings', recent, csrf)}
-${exemptionsSection(exempt, csrf, notice)}
+${exemptionsSection(exempt, csrf)}
 ${submissionsSection(submissions)}
 ${bansSection(bans, csrf)}
 ${domainLimitsSection(domainLimits, csrf)}
 `;
 
   return layout({ title: 'Admin', body, config });
+}
+
+/**
+ * How the action just taken turned out. At the top of the page, because that is where
+ * the redirect lands.
+ */
+function noticeLine(notice) {
+  switch (notice.kind) {
+    case 'allow_error':
+      return html`<p class="panel__error" data-allow-error="${notice.reason}">
+        Could not list <code>${notice.url}</code>: <code>${notice.reason}</code>.
+      </p>`;
+    case 'allowed':
+      return html`<p class="panel__ok" data-allowed="${notice.outcome}">
+        Listed <code>${notice.url}</code> (${notice.outcome}).
+      </p>`;
+    case 'revalidate_error':
+      return html`<p class="panel__error" data-revalidate-error="${notice.reason}">
+        Revalidating <code>${notice.url}</code> failed: <code>${notice.reason}</code>.
+        Nothing was changed.
+      </p>`;
+    case 'revalidated':
+      return html`<p class="panel__ok" data-revalidated>
+        Revalidated <code>${notice.url}</code>: it passed.
+      </p>`;
+    default:
+      return '';
+  }
+}
+
+/** Why a hidden row is hidden. Empty for any other row, or a hide with no reason. */
+function hideReason(row) {
+  return row.hide_reason
+    ? html`<p class="admin-meta" data-hide-reason>hidden because: ${row.hide_reason}</p>`
+    : '';
 }
 
 /**
@@ -186,18 +222,30 @@ function reportsSection(rows, csrf) {
               ])}
               <p class="admin-report-reason">${row.reason}</p>
               ${row.contact ? html`<p class="admin-meta">contact: ${row.contact}</p>` : ''}
+              ${
+                row.handled_note
+                  ? html`<p class="admin-meta" data-handled-note>what was done: ${row.handled_note}</p>`
+                  : ''
+              }
             </div>
-            ${
-              row.handled_at === null
-                ? html`<form class="admin-inline" method="post"
-                            action="/admin/reports/${row.id}/handle">
-                  ${csrfField(csrf)}
-                  <input name="reason" type="text" placeholder="what was done"
-                         aria-label="what was done">
-                  <button type="submit">Mark handled</button>
-                </form>`
-                : ''
-            }
+            <div class="admin-actions">
+              ${
+                row.handled_at === null
+                  ? html`<form class="admin-inline" method="post"
+                              action="/admin/reports/${row.id}/handle">
+                    ${csrfField(csrf)}
+                    <input name="reason" type="text" placeholder="what was done"
+                           aria-label="what was done">
+                    <button type="submit">Mark handled</button>
+                  </form>`
+                  : ''
+              }
+              <form class="admin-inline" method="post"
+                    action="/admin/reports/${row.id}/delete">
+                ${csrfField(csrf)}
+                <button type="submit">Delete report</button>
+              </form>
+            </div>
           </li>`,
         )}
       </ul>`
@@ -310,9 +358,9 @@ function domainLimitsSection(rows, csrf) {
  * §5 Step 5's exemptions: the members the operator has vouched for by hand, and the
  * form that adds one. The form runs the whole pipeline with only the link-back
  * waived, so it fails for every other reason a submission can — which is why its
- * refusal is shown here with the reason code, and not swallowed by a redirect.
+ * refusal comes back as a notice with the reason code (`noticeLine`).
  */
-function exemptionsSection(rows, csrf, notice) {
+function exemptionsSection(rows, csrf) {
   return html`
 <section class="panel">
   <h2>Link-back exemptions</h2>
@@ -321,20 +369,6 @@ function exemptionsSection(rows, csrf, notice) {
     pass: the page must declare an RSS 2.0 feed, and the feed must point back at the
     page. Use it for a site you have agreed to list by hand.
   </p>
-  ${
-    notice?.kind === 'error'
-      ? html`<p class="panel__error" data-allow-error="${notice.reason}">
-        Could not list <code>${notice.url}</code>: <code>${notice.reason}</code>.
-      </p>`
-      : ''
-  }
-  ${
-    notice?.kind === 'ok'
-      ? html`<p class="panel__ok" data-allowed="${notice.outcome}">
-        Listed <code>${notice.url}</code> (${notice.outcome}).
-      </p>`
-      : ''
-  }
   <form class="submit-form" method="post" action="/admin/allow">
     ${csrfField(csrf)}
     <label for="allow-url">Site or feed URL</label>
@@ -358,6 +392,7 @@ function exemptionsSection(rows, csrf, notice) {
                 row.last_checked_at ? html`checked ${stamp(row.last_checked_at)}` : '',
               ])}
               ${row.feed_url ? html`<code class="admin-row__feed">${row.feed_url}</code>` : ''}
+              ${hideReason(row)}
             </div>
             <div class="admin-actions">
               <form class="admin-inline" method="post"
@@ -406,6 +441,7 @@ function sitesSection(heading, rows, csrf) {
                   ? html`<code class="admin-row__feed">${row.feed_url}</code>`
                   : ''
               }
+              ${hideReason(row)}
             </div>
             <div class="admin-actions">
               <form class="admin-inline" method="post"

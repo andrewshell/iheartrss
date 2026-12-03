@@ -94,6 +94,15 @@ export function registerSubmit(app, deps) {
 
     const form = await c.req.parseBody();
     const url = String(form.url ?? '').trim();
+
+    // The honeypot: no person can see this field, so whatever filled it in is a bot.
+    // It gets the page a real filing gets, so it learns nothing, and the log line
+    // carries none of what it sent.
+    if (String(form.feedback ?? '') !== '') {
+      log('report.honeypot', {});
+      return c.html(reportPage({ config, url, filed: true }));
+    }
+
     const reason = String(form.reason ?? '').trim();
 
     if (url === '' || reason === '') {
