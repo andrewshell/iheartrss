@@ -51,6 +51,21 @@ const NOT_BANNED = `
 // line silently reverts that whole decision to a no-op.
 const LISTED_STATUSES = "s.status IN ('active', 'failing', 'blocked')";
 
+/**
+ * Why a row is hidden: the reason on its latest `hide`, from the log, so it covers
+ * hides made before the dashboard showed it. A hide that was since undone does not
+ * count. A ban hides rows without logging a `hide` for each, and an old, reversed
+ * reason would be the wrong explanation for one of those.
+ */
+const HIDE_REASON = `
+  (SELECT m.reason
+     FROM moderation_log m
+    WHERE sites.status = 'hidden'
+      AND m.action = 'hide'
+      AND m.id = (SELECT max(id) FROM moderation_log
+                   WHERE site_id = sites.id AND action IN ('hide', 'unhide'))
+  ) AS hide_reason`;
+
 export function createQueries(db) {
   const statements = {
     // §7: ordered by title. `s.id` breaks ties so the outline set — and therefore
@@ -84,7 +99,8 @@ export function createQueries(db) {
      */
     listRecentSites: db.prepare(`
       SELECT id, url, host, path, title, status, failure_count, last_error,
-             optout_seen_at, created_at, last_checked_at, feed_url, linkback_exempt
+             optout_seen_at, created_at, last_checked_at, feed_url, linkback_exempt,
+             ${HIDE_REASON}
         FROM sites
        ORDER BY created_at DESC, id DESC
        LIMIT :limit
@@ -97,7 +113,8 @@ export function createQueries(db) {
      */
     listLinkbackExempt: db.prepare(`
       SELECT id, url, host, title, status, failure_count, last_error, optout_seen_at,
-             last_checked_at, feed_url, linkback_exempt
+             last_checked_at, feed_url, linkback_exempt,
+             ${HIDE_REASON}
         FROM sites
        WHERE linkback_exempt = 1
        ORDER BY created_at DESC, id DESC
@@ -234,15 +251,19 @@ export function createQueries(db) {
      * that, because a report is only actionable until somebody has acted on it.
      */
     listReports: db.prepare(`
-      SELECT id, site_id, url, reason, contact, handled_at, created_at
+      SELECT id, site_id, url, reason, contact, handled_at, handled_note, created_at
         FROM reports
        ORDER BY handled_at IS NOT NULL, created_at DESC, id DESC
        LIMIT :limit
     `),
 
-    markReportHandled: db.prepare(
-      'UPDATE reports SET handled_at = :handled_at WHERE id = :id AND handled_at IS NULL',
-    ),
+    markReportHandled: db.prepare(`
+      UPDATE reports
+         SET handled_at = :handled_at, handled_note = :handled_note
+       WHERE id = :id AND handled_at IS NULL
+    `),
+
+    deleteReport: db.prepare('DELETE FROM reports WHERE id = :id'),
 
     getSiteByUrl: db.prepare('SELECT * FROM sites WHERE url = :url'),
     getSiteByFeedUrl: db.prepare('SELECT * FROM sites WHERE feed_url = :feed_url'),
@@ -784,14 +805,15 @@ export function createQueries(db) {
     /**
      * Mark a report handled. No directory-version bump: a report is not an outline.
      * The `handled_at IS NULL` guard makes a double-click idempotent rather than
-     * re-stamping a report somebody dealt with last week — but the moderation_log
-     * row is written either way, because "the admin pressed this" is the fact the
-     * log records.
+     * re-stamping (or re-noting) a report somebody dealt with last week — but the
+     * moderation_log row is written either way, because "the admin pressed this" is
+     * the fact the log records.
      */
     handleReport(id, reason) {
       const { changes } = statements.markReportHandled.run({
         id,
         handled_at: new Date().toISOString(),
+        handled_note: opt(reason),
       });
       const report = statements.getReportById.get({ id });
 
@@ -803,6 +825,28 @@ export function createQueries(db) {
       });
 
       return changes > 0;
+    },
+
+    /**
+     * Delete a report outright. The log row names the report and its URL and
+     * nothing else the reporter typed, because that text is what is being thrown away.
+     * One transaction, so a report cannot disappear without the record of it.
+     */
+    deleteReport(report) {
+      db.exec('BEGIN');
+      try {
+        statements.deleteReport.run({ id: report.id });
+        statements.insertModerationLog.run({
+          site_id: opt(report.site_id),
+          action: 'report_deleted',
+          reason: `report #${report.id}: ${report.url}`,
+          created_at: new Date().toISOString(),
+        });
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
     },
 
     logModeration(entry) {

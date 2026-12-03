@@ -125,7 +125,12 @@ function listed({ site }) {
 </div>`;
 }
 
-/** `POST /report` (§6): "the OPML is consumed by other people's readers." */
+/**
+ * `POST /report` (§6): "the OPML is consumed by other people's readers."
+ *
+ * `feedback` is a honeypot: moved off-screen by the stylesheet, under a name no
+ * browser autofills. Its label is for anyone who meets it without our CSS.
+ */
 export function reportPage({
   config,
   url = '',
@@ -172,6 +177,11 @@ export function reportPage({
 
     <label for="contact">Your contact (optional)</label>
     <input id="contact" name="contact" type="text" autocapitalize="off">
+
+    <div class="submit-form__extra" aria-hidden="true">
+      <label for="feedback">Leave this field blank</label>
+      <input id="feedback" name="feedback" type="text" autocomplete="off" tabindex="-1">
+    </div>
 
     <button type="submit">Send report</button>
   </form>

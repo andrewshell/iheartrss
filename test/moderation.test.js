@@ -360,6 +360,7 @@ test('no admin routes exist at all when ADMIN_TOKEN is unset', async () => {
     '/admin/logout',
     `/admin/sites/${id}/unhide`,
     '/admin/reports/1/handle',
+    '/admin/reports/1/delete',
     '/admin/domain-limits',
   ]) {
     assert.equal((await adminPost(app, path)).status, 404, `POST ${path}`);
@@ -599,6 +600,7 @@ test('every mutating admin action leaves a moderation_log row', async () => {
   await adminPost(app, `/admin/sites/${id}/unhide`, { reason: 'r2' });
   await adminPost(app, '/admin/ban', { host: 'other.example', reason: 'r3' });
   await adminPost(app, `/admin/reports/${reportId}/handle`, { reason: 'r4' });
+  await adminPost(app, `/admin/reports/${reportId}/delete`);
   await adminPost(app, '/admin/domain-limits', {
     domain: 'tenants.com',
     max_listings: '-1',
@@ -610,7 +612,14 @@ test('every mutating admin action leaves a moderation_log row', async () => {
     .prepare('SELECT action FROM moderation_log ORDER BY id')
     .all()
     .map((row) => row.action);
-  assert.deepEqual(actions, ['hide', 'unhide', 'ban', 'report_handled', 'domain_limit']);
+  assert.deepEqual(actions, [
+    'hide',
+    'unhide',
+    'ban',
+    'report_handled',
+    'report_deleted',
+    'domain_limit',
+  ]);
 });
 
 test('a path-scoped ban through the admin route leaves the rest of the host listed', async () => {
@@ -881,6 +890,146 @@ test('POST /admin/reports/:id/handle clears a report and records who did it', as
   assert.equal((await adminPost(app, '/admin/reports/9999/handle')).status, 404);
 });
 
+/** The dashboard as it reads now, for a session that is already logged in. */
+async function dashboard(app, cookie, path = '/admin') {
+  return (await app.request(path, { headers: { cookie } })).text();
+}
+
+test('a handled report shows the note from the first time it was handled', async () => {
+  const { app, db, queries, id } = adminApp();
+  for (const url of ['https://spammer.example/', 'https://old.example/']) {
+    queries.insertReport({ site_id: id, url, reason: 'malware', ip_hash: 'h' });
+  }
+  // Handled before notes were kept: a timestamp and nothing else.
+  db.prepare("UPDATE reports SET handled_at = '2026-01-01T00:00:00Z' WHERE id = 2").run();
+
+  await adminPost(app, '/admin/reports/1/handle', { reason: 'hid <b>it</b>' });
+  await adminPost(app, '/admin/reports/1/handle', { reason: 'second click' });
+
+  const { page } = await adminSession(app);
+  assert.match(page, /what was done: hid &lt;b&gt;it&lt;\/b&gt;/);
+  assert.doesNotMatch(page, /second click/);
+
+  // The older one is listed, with no note line of its own.
+  assert.match(page, /old\.example/);
+  assert.equal(page.match(/data-handled-note/g).length, 1);
+
+  // Both presses are still on the record.
+  const log = db
+    .prepare(
+      "SELECT reason FROM moderation_log WHERE action = 'report_handled' ORDER BY id",
+    )
+    .all()
+    .map((row) => row.reason);
+  assert.deepEqual(log, ['hid <b>it</b>', 'second click']);
+});
+
+test('a report can be deleted as spam, open or handled, leaving only a log row', async () => {
+  const { app, db, queries, id } = adminApp();
+  for (const reason of ['buy pills now', 'more pills', 'a real report']) {
+    queries.insertReport({
+      site_id: id,
+      url: 'https://spammer.example/',
+      reason,
+      contact: 'seller@pills.example',
+      ip_hash: 'h',
+    });
+  }
+  await adminPost(app, '/admin/reports/2/handle', { reason: 'junk' });
+
+  const { cookie, csrf, page } = await adminSession(app);
+  for (const n of [1, 2, 3]) {
+    assert.match(page, new RegExp(`action="/admin/reports/${n}/delete"`));
+  }
+
+  const open = await sessionPost(app, '/admin/reports/1/delete', { csrf }, cookie);
+  assert.equal(open.status, 303);
+  const handled = await adminPost(app, '/admin/reports/2/delete');
+  assert.deepEqual(await handled.json(), { ok: true, id: 2, deleted: true });
+
+  const left = db.prepare('SELECT reason FROM reports').all();
+  assert.deepEqual(
+    left.map((row) => row.reason),
+    ['a real report'],
+  );
+  const after = await dashboard(app, cookie);
+  assert.match(after, /a real report/);
+  assert.doesNotMatch(after, /buy pills now|more pills/);
+
+  const log = db
+    .prepare(
+      "SELECT site_id, reason FROM moderation_log WHERE action = 'report_deleted' ORDER BY id",
+    )
+    .all()
+    .map((row) => ({ ...row }));
+  assert.deepEqual(log, [
+    { site_id: id, reason: 'report #1: https://spammer.example/' },
+    { site_id: id, reason: 'report #2: https://spammer.example/' },
+  ]);
+});
+
+test('deleting a report is behind the same gate and checks as handling one', async () => {
+  const { app, db, queries } = adminApp();
+  queries.insertReport({ url: 'https://x.example/', reason: 'spam', ip_hash: 'h' });
+  const { cookie } = await adminSession(app);
+  const path = '/admin/reports/1/delete';
+
+  assert.equal((await adminPost(app, path, {}, null)).status, 401);
+  assert.equal((await sessionPost(app, path, {}, cookie)).status, 403);
+  const bad = await adminPost(app, '/admin/reports/nope/delete');
+  assert.equal(bad.status, 400);
+  assert.equal((await bad.json()).reason, 'bad_id');
+  const missing = await adminPost(app, '/admin/reports/9999/delete');
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json()).reason, 'not_found');
+
+  assert.equal(db.prepare('SELECT count(*) AS n FROM reports').get().n, 1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM moderation_log').get().n, 0);
+});
+
+test('a report is not deleted when its log row cannot be written', async () => {
+  const { app, db, queries } = adminApp();
+  queries.insertReport({ url: 'https://x.example/', reason: 'spam', ip_hash: 'h' });
+  db.exec(`CREATE TRIGGER refuse BEFORE INSERT ON moderation_log
+           BEGIN SELECT RAISE(ABORT, 'no'); END`);
+
+  assert.equal((await adminPost(app, '/admin/reports/1/delete')).status, 500);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM reports').get().n, 1);
+
+  // Rolled back for real: the next try is not stuck inside the failed transaction.
+  db.exec('DROP TRIGGER refuse');
+  assert.equal((await adminPost(app, '/admin/reports/1/delete')).status, 200);
+});
+
+test('a hidden listing shows why it was hidden, wherever it is listed', async () => {
+  const { app, id } = adminApp();
+  const { cookie } = await login(app);
+  const hide = (reason) => adminPost(app, `/admin/sites/${id}/hide`, { reason });
+  const shown = async () =>
+    [...(await dashboard(app, cookie)).matchAll(/data-hide-reason>([^<]*)</g)].map(
+      (match) => match[1],
+    );
+
+  await hide('first time');
+  assert.deepEqual(await shown(), ['hidden because: first time']);
+
+  // A listed row says nothing about a hide that was undone.
+  await adminPost(app, `/admin/sites/${id}/unhide`, { reason: 'appealed' });
+  assert.deepEqual(await shown(), []);
+
+  // A ban hides rows without a `hide` of their own, and must not borrow the old one.
+  await adminPost(app, '/admin/ban', { host: 'spammer.example', reason: 'flood' });
+  assert.deepEqual(await shown(), []);
+
+  await hide('second <i>time</i>');
+  await adminPost(app, `/admin/sites/${id}/waive-linkback`);
+  // Recent listings and the exemptions list, both escaped.
+  assert.deepEqual(
+    await shown(),
+    Array(2).fill('hidden because: second &lt;i&gt;time&lt;/i&gt;'),
+  );
+});
+
 test('hiding a site takes it out of the OPML and moves the ETag', async () => {
   const { app, id } = adminApp();
 
@@ -1111,6 +1260,75 @@ test('the dashboard shows each listing its feed URL and a Revalidate button', as
   const hidden = await (await app.request('/admin', { headers: { cookie } })).text();
   assert.ok(!new RegExp(`action="/admin/sites/${id}/revalidate"`).test(hidden));
   assert.match(hidden, new RegExp(`action="/admin/sites/${id}/unhide"`));
+});
+
+test('from a browser session a revalidate reports back at the top of the dashboard', async () => {
+  let answer;
+  const { app, queries, id } = adminApp({ verifySite: async () => answer() });
+  const { cookie, csrf } = await adminSession(app);
+  const press = async () => {
+    const res = await sessionPost(app, `/admin/sites/${id}/revalidate`, { csrf }, cookie);
+    assert.equal(res.status, 303);
+    return dashboard(app, cookie, res.headers.get('location'));
+  };
+  const failure = (page) => /data-revalidate-error="([^"]*)">([^]*?)<\/p>/.exec(page);
+
+  answer = () => ({
+    ok: true,
+    url: 'https://spammer.example/',
+    feedUrl: 'https://spammer.example/rss.xml',
+    title: 'Spam',
+    features: { has_source_ns: false, has_rsscloud: false, rsscloud_style: null },
+  });
+  const passed = await press();
+  assert.match(
+    passed,
+    /data-revalidated>[^]*?https:\/\/spammer\.example\/[^]*?it passed/,
+  );
+  assert.ok(passed.indexOf('data-revalidated') < passed.indexOf('<h2>'));
+  assert.equal(failure(passed), null);
+
+  answer = () => ({ ok: false, reason: 'no_linkback' });
+  const failed = await press();
+  assert.equal(failure(failed)[1], 'no_linkback');
+  assert.match(
+    failure(failed)[2],
+    /https:\/\/spammer\.example\/[^]*<code>no_linkback<\/code>[^]*Nothing was changed/,
+  );
+  assert.doesNotMatch(failed, /data-revalidated>/);
+
+  // We could not even ask: the fetcher threw.
+  answer = () => {
+    throw new Error('boom');
+  };
+  assert.equal(failure(await press())[1], 'error');
+
+  queries.hideSite(id, 'spam');
+  const hidden = failure(await press());
+  assert.equal(hidden[1], 'hidden');
+  assert.match(hidden[2], /Nothing was changed/);
+
+  // A plain visit says nothing.
+  const plain = await dashboard(app, cookie);
+  assert.equal(failure(plain), null);
+  assert.doesNotMatch(plain, /data-revalidated>/);
+});
+
+test('a crafted notice link can put words on the dashboard and nothing else', async () => {
+  const { app } = adminApp();
+  const { cookie } = await login(app);
+  const attack = '"><script>alert(1)</script>';
+
+  for (const params of [
+    { revalidate_error: attack, revalidate_url: attack },
+    { revalidated: attack },
+    { allow_error: attack, allow_url: attack },
+    { allowed: attack, outcome: attack },
+  ]) {
+    const page = await dashboard(app, cookie, `/admin?${new URLSearchParams(params)}`);
+    assert.match(page, /&quot;&gt;&lt;script&gt;alert\(1\)/);
+    assert.ok(!page.includes('<script>alert'), JSON.stringify(params));
+  }
 });
 
 // ── Link-back exemptions (§5 Step 5) ─────────────────────────────────────────

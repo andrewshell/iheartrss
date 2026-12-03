@@ -484,7 +484,14 @@ Use a ban for a whole domain or a shared host's abusive path prefix
 (`badhost.example` + `/spammer/`); use hide for one listing.
 
 Both actions are written to `moderation_log` with a reason. Fill the reason in — it is
-the only record of why, and future-you will want it.
+the only record of why, and future-you will want it. A hidden listing shows its hide
+reason on the dashboard.
+
+### Clear a report
+
+**Mark handled** keeps the report and shows the note you typed next to it. **Delete
+report** (`POST /admin/reports/:id/delete`) removes the report for good, handled or not;
+`moderation_log` keeps only its number and URL.
 
 ---
 
