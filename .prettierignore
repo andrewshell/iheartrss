@@ -40,3 +40,7 @@ PLAN.md
 # Claude Code's local state, including agent worktrees: whole checkouts of this
 # repo whose fixtures would otherwise be checked as if they were source.
 .claude/
+
+# The impeccable design tool's local cache. Not in the repo (excluded through
+# .git/info/exclude, which prettier doesn't read), so format:check must skip it.
+.impeccable/
