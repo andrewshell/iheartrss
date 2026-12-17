@@ -5,8 +5,9 @@ import { html } from 'hono/html';
  *
  * The homepage's blogroll and the river run in the visitor's browser and call a
  * server that speaks FeedLand's API for the member feed list, the river, and
- * recent items. That is `river.geekity.com`, our own service (geekitycom/river),
- * which implements only the read-side calls these pages make. Before it we were on
+ * recent items. That is `river.wompland.com`, our own service (geekitycom/river),
+ * which implements only the read-side calls these pages make. It moved there from
+ * `river.geekity.com`, which served the same API and assets. Before River we were on
  * `feedland.com`, which capped our account at 250 feeds, and before that on Dave
  * Winer's `claude.feedland.org`, until its app went down behind a proxy that still
  * answered with 500s.
@@ -31,7 +32,7 @@ import { html } from 'hono/html';
  * So the reader's two API calls and its live-update socket need one entry each.
  */
 
-export const FEEDLAND_SERVER = 'https://river.geekity.com';
+export const FEEDLAND_SERVER = 'https://river.wompland.com';
 
 /** The same origin as a websocket: `https://…` → `wss://…`, `http://…` → `ws://…`. */
 export const FEEDLAND_SOCKET = toSocketOrigin(FEEDLAND_SERVER);
