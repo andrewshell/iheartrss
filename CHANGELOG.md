@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.0](https://github.com/andrewshell/iheartrss/compare/iheartrss-v0.15.0...iheartrss-v0.16.0) (2026-12-17)
+
+
+### Features
+
+* **feedland:** move the blogroll and river to river.wompland.com ([4fab7e8](https://github.com/andrewshell/iheartrss/commit/4fab7e8a5b3e5bb43ae6c4aff0957d9a4ef47836))
+* **feedland:** move the blogroll and river to river.wompland.com ([b1c1114](https://github.com/andrewshell/iheartrss/commit/b1c1114005aabbc24db55d3402c01f5f5993d4d0))
+
 ## [0.15.0](https://github.com/andrewshell/iheartrss/compare/iheartrss-v0.14.0...iheartrss-v0.15.0) (2026-12-03)
 
 
