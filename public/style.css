@@ -860,7 +860,7 @@ river-river {
   --river-rule: var(--border);
   --river-cursor: var(--code-bg);
   --river-error: var(--brand-text);
-  --river-focus: var(--focus);
+  --river-focus: var(--brand-text);
   --river-link: var(--brand-text);
   --river-bg: var(--bg);
   --river-code-bg: var(--code-bg);
@@ -881,6 +881,12 @@ river-river {
 /* The caret says the row opens, so it gets the brand colour, not River's muted. */
 river-blogroll .tdBlogrollWedge {
   color: var(--brand-text);
+}
+
+/* River marks keyboard focus with a bar on the cursor row. Our global `:focus-visible`
+   ring would box the whole list as well, so it goes once there is a row to mark. */
+river-blogroll:focus-visible:has(.trBlogrollCursor) {
+  outline: 0;
 }
 
 river-blogroll .ulFeedItems,
