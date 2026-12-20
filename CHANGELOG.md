@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.1](https://github.com/andrewshell/iheartrss/compare/iheartrss-v0.16.0...iheartrss-v0.16.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **blogroll:** mark keyboard focus in the brand colour, without a box ([abfb60e](https://github.com/andrewshell/iheartrss/commit/abfb60eedb12254e54bf26a656b65ff99aa8031e))
+* **blogroll:** mark keyboard focus in the brand colour, without a box ([9927835](https://github.com/andrewshell/iheartrss/commit/99278358af72264d1ada4a8d323a3f0852443000))
+
 ## [0.16.0](https://github.com/andrewshell/iheartrss/compare/iheartrss-v0.15.0...iheartrss-v0.16.0) (2026-12-17)
 
 
