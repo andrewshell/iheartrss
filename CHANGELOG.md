@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.3](https://github.com/andrewshell/iheartrss/compare/iheartrss-v0.16.2...iheartrss-v0.16.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **verify:** parse pages and feeds in a worker with limits ([9e0274a](https://github.com/andrewshell/iheartrss/commit/9e0274ae63d34f1e217912aac61a35b96d30afd6))
+* **verify:** parse pages and feeds in a worker with limits ([846b2f6](https://github.com/andrewshell/iheartrss/commit/846b2f68b366b3d589a4d728fac3fbd7806041f0))
+
 ## [0.16.2](https://github.com/andrewshell/iheartrss/compare/iheartrss-v0.16.1...iheartrss-v0.16.2) (2026-12-28)
 
 
