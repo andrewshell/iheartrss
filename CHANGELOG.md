@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.2](https://github.com/andrewshell/iheartrss/compare/iheartrss-v0.16.1...iheartrss-v0.16.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **deps:** clear the open Dependabot alerts ([7815edb](https://github.com/andrewshell/iheartrss/commit/7815edbab9265d4b3232054f1d40458b55993e8f))
+* **deps:** clear the open Dependabot alerts ([f18b188](https://github.com/andrewshell/iheartrss/commit/f18b1880f520e3176a9d913cf93ac554d11aaf6a))
+
 ## [0.16.1](https://github.com/andrewshell/iheartrss/compare/iheartrss-v0.16.0...iheartrss-v0.16.1) (2026-12-20)
 
 
