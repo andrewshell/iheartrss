@@ -144,7 +144,9 @@ iheartrss/
 │  │  ├─ url.js                 # normalizeUrl, isLinkBack, sameOrigin, ipClassifier
 │  │  ├─ canonical.js           # resolve <channel><link> → canonical URL + feed provenance
 │  │  ├─ page.js                # parse HTML: find link-back + feed <link>s
-│  │  └─ feed.js                # parse+validate RSS, detect source ns + rsscloud
+│  │  ├─ feed.js                # parse+validate RSS, detect source ns + rsscloud
+│  │  ├─ parse.js               # runs the two above in a worker, with limits
+│  │  └─ parse-worker.js        # the worker's entry point
 │  ├─ blog/
 │  │  ├─ index.js               # load + cache content/, mtime poll
 │  │  ├─ parse.js               # filename → date/slug, frontmatter, markdown → html

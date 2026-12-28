@@ -9,7 +9,7 @@
 import { getDomain } from 'tldts';
 
 import { DESCRIPTION_MAX, normalizeMetaText, TITLE_MAX } from '../lib/xml.js';
-import { parsePage } from './page.js';
+import { parsers } from './parse.js';
 import { sameOrigin } from './url.js';
 
 export function createPersister({
@@ -156,7 +156,7 @@ export function createPersister({
     // refuses a move the exact test would have allowed, when the old page still
     // advertises *some* feed on the contested host. That direction is the safe one: a
     // refusal is `ambiguous_identity`, which surfaces on /admin and gets looked at.
-    const page = parsePage(response.body, response.url);
+    const page = await parsers.parsePage(response.body, response.url);
     const declared = [
       page.feedUrl,
       ...page.rssCandidates.map((c) => c.url),

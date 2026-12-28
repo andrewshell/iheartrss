@@ -134,6 +134,15 @@ const MESSAGES = {
     </p>`,
   }),
 
+  too_complex: ({ url }) => ({
+    heading: "We couldn't finish reading that page",
+    body: html`<p>
+      We gave up on <code>${url}</code> or its feed because it was too much work to
+      parse. Submitting a smaller page that carries the badge and the feed link works
+      just as well, and so does limiting the feed to the most recent posts.
+    </p>`,
+  }),
+
   blocked_by_site: ({ url }) => ({
     heading: 'Your host is blocking us',
     body: html`<p>
