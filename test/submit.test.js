@@ -588,6 +588,7 @@ test('every reason code the pipeline can produce has its own message', async () 
     'too_many_redirects',
     'page_too_large',
     'feed_too_large',
+    'too_complex',
     'blocked_by_site',
     'no_feed_link',
     'feed_not_rss2',

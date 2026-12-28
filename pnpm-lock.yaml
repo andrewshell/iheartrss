@@ -22,7 +22,7 @@ importers:
         version: 18.2.0
       node-html-parser:
         specifier: ^9.0.7
-        version: 9.0.23
+        version: 9.0.24
       tldts:
         specifier: ^7.5.1
         version: 7.5.1
@@ -713,8 +713,8 @@ packages:
   natural-compare@1.4.0:
     resolution: {integrity: sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw==}
 
-  node-html-parser@9.0.23:
-    resolution: {integrity: sha512-5t+g1EGzbto02ToRw0L7F1dqHunnGrhO5hoYFf8lJpPbvUApD2YhWCsX2VzEWz5GikEgFBQ0PvpLBcTnfC8F/g==}
+  node-html-parser@9.0.24:
+    resolution: {integrity: sha512-Bh2uJ+wcKFZlnaBK83nKZVXErdt/bHe0MwE88qARd8Xl/YllhMzeg97fpUTXFE6LaCO/TYv/rnej+hSTmUahGQ==}
 
   nth-check@3.0.1:
     resolution: {integrity: sha512-GX0gsdbGVCgnRgbeGaubfjpBXyYRWOOCVeYh08bSQvDZqxz5ndXs1OTfAt/h36G1xvI94YIspsI0sVFqAV9+RQ==}
@@ -1477,7 +1477,7 @@ snapshots:
 
   natural-compare@1.4.0: {}
 
-  node-html-parser@9.0.23:
+  node-html-parser@9.0.24:
     dependencies:
       css-select: 7.0.0
       entities: 8.1.0

@@ -11,8 +11,7 @@
  */
 
 import { checkFeedProvenance, resolveCanonicalUrl } from './canonical.js';
-import { parseFeed } from './feed.js';
-import { findLinkBack, parsePage } from './page.js';
+import { ParseLimitError, parsers } from './parse.js';
 import { normalizeUrl } from './url.js';
 
 /**
@@ -25,13 +24,32 @@ import { normalizeUrl } from './url.js';
  *   fallback for Step 5, or `null` when rendering is not configured. Null is the
  *   default so a deploy without credentials runs the pipeline exactly as it did
  *   before `render.js` existed.
+ * @param {object} [deps.parse] - from `createParsers`.
  */
 export function createVerifier({
   safeFetch,
   config,
   isBanned = () => false,
   renderPage = null,
+  parse = parsers,
 }) {
+  return async function verifySite(submittedUrl, options) {
+    try {
+      return await runPipeline(submittedUrl, options);
+    } catch (err) {
+      // Its own reason, never `no_linkback`: we did not finish reading the document,
+      // so nothing here is evidence that a member took the badge down (§8).
+      if (err instanceof ParseLimitError) {
+        return {
+          ok: false,
+          reason: 'too_complex',
+          url: normalizeUrl(submittedUrl).url,
+        };
+      }
+      throw err;
+    }
+  };
+
   /**
    * @param {string} submittedUrl - raw user input.
    * @param {object} [options]
@@ -60,7 +78,7 @@ export function createVerifier({
    *   in `linkBack` when it is there, and its absence is not `no_linkback`. The
    *   rendering fallback is skipped too, since its only purpose is to find one.
    */
-  return async function verifySite(
+  async function runPipeline(
     submittedUrl,
     {
       budget: sharedBudget,
@@ -184,7 +202,11 @@ export function createVerifier({
     // Not "either page": accepting it on the submitted page would break the consent
     // property, since being listed under a URL would no longer require that page's
     // owner to have opted in.
-    let linkBack = findLinkBack(canonicalHtml, canonicalUrl, config.linkbackHosts);
+    let linkBack = await parse.findLinkBack(
+      canonicalHtml,
+      canonicalUrl,
+      config.linkbackHosts,
+    );
     let linkBackRendered = false;
 
     // The JS-rendering fallback (`render.js`). Only ever reached when the served HTML
@@ -215,7 +237,11 @@ export function createVerifier({
         };
       }
 
-      linkBack = findLinkBack(rendered.html, canonicalUrl, config.linkbackHosts);
+      linkBack = await parse.findLinkBack(
+        rendered.html,
+        canonicalUrl,
+        config.linkbackHosts,
+      );
       linkBackRendered = linkBack !== null;
     }
 
@@ -256,7 +282,7 @@ export function createVerifier({
       feedEtag: start.feedEtag,
       feedLastModified: start.feedLastModified,
     };
-  };
+  }
 
   /**
    * §5 Step 2's short-circuit. On a site about RSS a large share of people paste
@@ -265,7 +291,7 @@ export function createVerifier({
    */
   async function startFromSubmitted(submitted, { budget, fixedCanonical, conditional }) {
     if (!fixedCanonical && looksLikeFeed(submitted)) {
-      const parsed = parseFeed(submitted.body);
+      const parsed = await parse.parseFeed(submitted.body);
       if (!parsed.ok) {
         return { ok: false, reason: parsed.reason, feedUrl: submitted.url };
       }
@@ -277,7 +303,7 @@ export function createVerifier({
       };
     }
 
-    const discovered = discoverFeed(submitted);
+    const discovered = await discoverFeed(parse, submitted);
     if (!discovered.ok) return { ...discovered, url: submitted.url };
 
     const fetched = await fetchAndParseFeed(discovered.feedUrl, {
@@ -309,7 +335,7 @@ export function createVerifier({
    * substitute a different feed.
    */
   async function rediscoverOnCanonical(page, { budget, alreadyValidated }) {
-    const discovered = discoverFeed(page, {
+    const discovered = await discoverFeed(parse, page, {
       noneReason: 'feed_not_declared_on_canonical',
       otherFormatReason: 'feed_not_declared_on_canonical',
     });
@@ -369,7 +395,7 @@ export function createVerifier({
       };
     }
 
-    const parsed = parseFeed(response.body);
+    const parsed = await parse.parseFeed(response.body);
     if (!parsed.ok) {
       return {
         ok: false,
@@ -417,11 +443,12 @@ export function createBudget(config) {
  * link" — while the author stares at a perfectly good
  * `<link rel="alternate" type="application/atom+xml">` and concludes we're broken.
  */
-function discoverFeed(
+async function discoverFeed(
+  parse,
   response,
   { noneReason = 'no_feed_link', otherFormatReason = 'feed_not_rss2' } = {},
 ) {
-  const page = parsePage(response.body, response.url);
+  const page = await parse.parsePage(response.body, response.url);
 
   if (page.feedUrl !== null) {
     return { ok: true, feedUrl: page.feedUrl, candidates: page.rssCandidates };
